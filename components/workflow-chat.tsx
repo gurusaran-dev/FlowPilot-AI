@@ -21,6 +21,7 @@ const example = "I need leave tomorrow because of fever.";
 export function WorkflowChat() {
   const [message, setMessage] = useState(example);
   const [loading, setLoading] = useState(false);
+  const [pendingContext, setPendingContext] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "assistant",
@@ -31,23 +32,27 @@ export function WorkflowChat() {
   async function submit() {
     if (!message.trim()) return;
     const current = message.trim();
+    const combined = pendingContext ? `${pendingContext}\n\nAdditional detail: ${current}` : current;
     setLoading(true);
     setMessages((items) => [...items, { role: "user", content: current }]);
     setMessage("");
 
     try {
-      const apiKey = localStorage.getItem("flowpilot_gemini_key") || "";
       const response = await fetch("/api/workflows", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(apiKey ? { "x-gemini-api-key": apiKey } : {})
-        },
-        body: JSON.stringify({ message: current, requester: localStorage.getItem("flowpilot_profile_name") || "Demo User" })
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: combined, requester: localStorage.getItem("flowpilot_profile_name") || "Demo User" })
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Workflow creation failed");
 
+      if (data.status === "needs_clarification") {
+        setPendingContext(combined);
+        setMessages((items) => [...items, { role: "assistant", content: data.question }]);
+        return;
+      }
+
+      setPendingContext(null);
       setMessages((items) => [
         ...items,
         {
@@ -70,7 +75,7 @@ export function WorkflowChat() {
     <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
       <Card className="min-h-[620px]">
         <CardContent className="flex min-h-[620px] flex-col p-0">
-          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          <div className="flex-1 space-y-4 overflow-y-auto p-5" role="log" aria-live="polite" aria-label="Workflow chat messages">
             {messages.map((item, index) => (
               <div key={index} className={`flex gap-3 ${item.role === "user" ? "justify-end" : "justify-start"}`}>
                 {item.role === "assistant" ? <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground"><Bot className="h-4 w-4" /></div> : null}
@@ -94,8 +99,19 @@ export function WorkflowChat() {
           </div>
           <div className="border-t p-4">
             <div className="flex gap-3">
-              <Textarea value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Describe a business request..." className="min-h-[72px]" />
-              <Button onClick={submit} disabled={loading} size="icon" className="h-[72px] w-14 shrink-0">
+              <Textarea
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    submit();
+                  }
+                }}
+                placeholder="Describe a business request... (Enter to send, Shift+Enter for a new line)"
+                className="min-h-[72px]"
+              />
+              <Button onClick={submit} disabled={loading} size="icon" className="h-[72px] w-14 shrink-0" aria-label="Send request">
                 {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
               </Button>
             </div>
@@ -103,7 +119,7 @@ export function WorkflowChat() {
         </CardContent>
       </Card>
       <div className="space-y-4">
-        {["Need vendor invoice approval by today for 18 lakh renewal.", "Request production log access for incident debugging ASAP.", "Need extra launch campaign budget for paid social creatives."].map((prompt) => (
+        {["Need vendor invoice approval by today for 18 lakh renewal.", "Request production log access for incident debugging ASAP.", "I need Friday off."].map((prompt) => (
           <button key={prompt} onClick={() => setMessage(prompt)} className="w-full rounded-lg border bg-card p-4 text-left text-sm leading-6 shadow-sm transition hover:bg-muted">
             {prompt}
           </button>
