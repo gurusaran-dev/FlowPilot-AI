@@ -143,4 +143,4 @@ supabase/
 
 ## 👤 Author
 
-Built by **Ashwin K** — [GitHub](https://github.com/imashwin-max)
+Built by **GURUSARAN M**
